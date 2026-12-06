@@ -252,6 +252,18 @@ class Frame:
     self.payload = payload
 
 
+def crc_matches(raw):
+  """Check a received frame's CRC trailer.
+
+  Most models cover the whole frame, start byte included. CMF Buds Pro 2
+  (B172, fw 1.0.1.74) covers only the payload in its replies, while still
+  accepting whole-frame CRCs on what it is sent; confirmed on captured battery
+  and gesture replies. Either form is accepted.
+  """
+  wire = struct.unpack_from("<H", raw, len(raw) - 2)[0]
+  return wire in (crc16(raw[:-2]), crc16(raw[HEADER_SIZE:-2]))
+
+
 class FrameParser:
   """Resynchronising byte-stream parser.
 
@@ -284,7 +296,7 @@ class FrameParser:
         return
       raw = bytes(self._buf[:total])
       del self._buf[:total]
-      if crc_size and crc16(raw[:-2]) != struct.unpack_from("<H", raw, total - 2)[0]:
+      if crc_size and not crc_matches(raw):
         continue
       yield Frame(
         opcode=command & 0xFF,

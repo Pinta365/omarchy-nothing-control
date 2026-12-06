@@ -197,6 +197,10 @@ from real hardware.
   flag it stale, and never show a stale reading as charging.
 - **Never write the device codec (`0x29`).** The firmware acknowledges values
   it does not apply. Real codec changes are host-side, via PipeWire.
+- **CMF Buds Pro 2 checksums only the payload in its replies.** Its CRC
+  trailer covers the bytes after the header, not the whole frame, while it
+  still accepts whole-frame CRCs on what it is sent. The parser accepts either
+  form; with whole-frame only, every reply from these buds was dropped.
 - A **wrong RFCOMM channel fails silently** — the link opens and the buds
   never answer. The test for a correct channel is a battery query returning
   data, not `connect()` succeeding.

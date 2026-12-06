@@ -316,5 +316,30 @@ class Values(unittest.TestCase):
     self.assertRaises(ValueError, ne.bool_value, "yes")
 
 
+
+class PayloadCrc(unittest.TestCase):
+  # A battery reply captured from CMF Buds Pro 2 (B172, fw 1.0.1.74). Its CRC
+  # covers only the payload, not the start byte and header.
+  BATTERY = bytes.fromhex("556001074005000802025a035afca0")
+
+  def test_payload_crc_frames_are_accepted(self):
+    parser = ne.FrameParser()
+    parser.feed(self.BATTERY)
+    frames = list(parser.frames())
+    self.assertEqual(len(frames), 1)
+    self.assertEqual(ne.parse_battery(frames[0].payload)["left"]["level"], 90)
+
+  def test_whole_frame_crc_still_accepted(self):
+    built = ne.build_frame(ne.CMD_BATTERY, ne.DIR_RESPONSE, bytes([1, 2, 50]), seq=3)
+    parser = ne.FrameParser()
+    parser.feed(built)
+    self.assertEqual(len(list(parser.frames())), 1)
+
+  def test_corrupt_crc_is_still_rejected(self):
+    parser = ne.FrameParser()
+    parser.feed(self.BATTERY[:-1] + bytes([self.BATTERY[-1] ^ 0xFF]))
+    self.assertEqual(list(parser.frames()), [])
+
+
 if __name__ == "__main__":
   unittest.main()
