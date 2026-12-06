@@ -12,7 +12,8 @@ const Model = new Function(`
   return {
     LEVEL_UNKNOWN, parseStatus, defaultStatus, defaultPod, normalizePod,
     ancLabel, eqLabel, eqPresetsFor, nextAncMode, levelText, levelFraction, podMeta,
-    isLow, batteryRows, lowestLevel, elideError
+    isLow, batteryRows, lowestLevel, elideError,
+    gestureRows, gestureSelection, isSharedGestureAction
   }
 `)() as Record<string, any>
 
@@ -280,4 +281,55 @@ Deno.test("charging clears the low-battery latch without notifying", () => {
 Deno.test("stale or unknown readings never trigger notifications", () => {
   assertEquals(Latch.lowBatteryDecision(pod(5, { stale: true }), 20, 5, false).notify, false)
   assertEquals(Latch.lowBatteryDecision(pod(UNKNOWN, { available: false }), 20, 5, false).notify, false)
+})
+
+
+// Gestures as the helper reports them for CMF Buds Pro 2.
+const GESTURES = {
+  left: { double_tap: "skip_forward", tap_and_hold: "noise_control" },
+  right: { double_tap: "play_pause", tap_and_hold: "noise_control" },
+  options: {
+    double_tap: ["play_pause", "skip_back", "skip_forward", "voice_assistant", "none"],
+    tap_and_hold: ["noise_control", "noise_anc_off", "voice_assistant", "none"]
+  },
+  available: true
+}
+
+Deno.test("gesture rows follow the fixed order with labelled options", () => {
+  const rows = Model.gestureRows(Model.parseStatus(statusJson({ gestures: GESTURES })))
+  assertEquals(rows.map((row: any) => row.key), ["double_tap", "tap_and_hold"])
+  assertEquals(rows[0].options[0], { key: "play_pause", label: "Play/pause" })
+})
+
+Deno.test("no gesture rows unless the helper reports them available", () => {
+  const missing = Model.parseStatus(statusJson())
+  assertEquals(Model.gestureRows(missing), [])
+  const unavailable = Model.parseStatus(statusJson({ gestures: { ...GESTURES, available: false } }))
+  assertEquals(Model.gestureRows(unavailable), [])
+})
+
+Deno.test("unknown gestures and actions are dropped rather than shown unlabelled", () => {
+  const status = Model.parseStatus(statusJson({
+    gestures: {
+      left: { double_tap: "launch_rocket", quad_tap: "play_pause" },
+      right: {},
+      options: { double_tap: ["play_pause", "launch_rocket"], quad_tap: ["play_pause"] },
+      available: true
+    }
+  }))
+  assertEquals(status.gestures.options, { double_tap: ["play_pause"] })
+  assertEquals(status.gestures.left, {})
+})
+
+Deno.test("a pending gesture write settles against the reported action", () => {
+  const status = Model.parseStatus(statusJson({ gestures: GESTURES }))
+  assertEquals(Model.gestureSelection(status, "right:double_tap:play_pause"), "right:double_tap:play_pause")
+  assertEquals(Model.gestureSelection(status, "left:double_tap:play_pause"), "left:double_tap:skip_forward")
+  assertEquals(Model.gestureSelection(status, "garbage"), "")
+})
+
+Deno.test("only the noise-control cycles are shared between buds", () => {
+  assert(Model.isSharedGestureAction("noise_control"))
+  assert(Model.isSharedGestureAction("noise_anc_off"))
+  assert(!Model.isSharedGestureAction("play_pause"))
 })

@@ -317,10 +317,20 @@ class Values(unittest.TestCase):
 
 
 
+CMF_BUDS_PRO_2 = next(model for model in ne.MODELS if model["base"] == "B172")
+
+
 class PayloadCrc(unittest.TestCase):
-  # A battery reply captured from CMF Buds Pro 2 (B172, fw 1.0.1.74). Its CRC
-  # covers only the payload, not the start byte and header.
+  # Replies captured from CMF Buds Pro 2 (B172, fw 1.0.1.74). Their CRC covers
+  # only the payload, not the start byte and header.
   BATTERY = bytes.fromhex("556001074005000802025a035afca0")
+  GESTURES = bytes.fromhex(
+    "5560011840" "3d00" "07"
+    "0f"
+    "02010209" "02010308" "0201070a" "02010913"
+    "03010209" "03010308" "0301070a" "03010912"
+    "04010102" "04010209" "04090201" "0401030b" "04090301" "0401070a" "04010a17"
+    "a463")
 
   def test_payload_crc_frames_are_accepted(self):
     parser = ne.FrameParser()
@@ -339,6 +349,65 @@ class PayloadCrc(unittest.TestCase):
     parser = ne.FrameParser()
     parser.feed(self.BATTERY[:-1] + bytes([self.BATTERY[-1] ^ 0xFF]))
     self.assertEqual(list(parser.frames()), [])
+
+  def test_captured_gesture_reply_parses(self):
+    parser = ne.FrameParser()
+    parser.feed(self.GESTURES)
+    frames = list(parser.frames())
+    self.assertEqual(len(frames), 1)
+    got = ne.parse_gestures(frames[0].payload, CMF_BUDS_PRO_2)
+    self.assertTrue(got["available"])
+    self.assertEqual(got["left"], {
+      "double_tap": "skip_forward", "triple_tap": "skip_back",
+      "tap_and_hold": "noise_control", "double_tap_and_hold": "volume_down"})
+    self.assertEqual(got["right"]["double_tap_and_hold"], "volume_up")
+
+
+class Gestures(unittest.TestCase):
+  def test_case_dial_records_are_skipped(self):
+    got = ne.parse_gestures(bytes([2, 4, 1, 2, 9, 2, 1, 2, 2]), CMF_BUDS_PRO_2)
+    self.assertEqual(got["left"], {"double_tap": "play_pause"})
+    self.assertEqual(got["right"], {})
+
+  def test_unknown_action_is_reported_not_guessed(self):
+    got = ne.parse_gestures(bytes([1, 2, 1, 2, 0x63]), CMF_BUDS_PRO_2)
+    self.assertEqual(got["left"]["double_tap"], "unknown")
+
+  def test_truncated_payload_does_not_crash(self):
+    got = ne.parse_gestures(bytes([3, 2, 1, 2]), CMF_BUDS_PRO_2)
+    self.assertEqual(got["left"], {})
+
+  def test_unmapped_model_offers_nothing(self):
+    got = ne.parse_gestures(bytes([1, 2, 1, 2, 9]), ne.UNKNOWN_MODEL)
+    self.assertFalse(got["available"])
+    self.assertEqual(got["options"], {})
+
+  def test_set_payload_for_one_bud(self):
+    self.assertEqual(
+      ne.gesture_records("left:double_tap:play_pause", CMF_BUDS_PRO_2),
+      bytes([1, 2, 1, 2, 2]))
+
+  def test_noise_cycle_is_written_to_both_buds(self):
+    self.assertEqual(
+      ne.gesture_records("right:tap_and_hold:noise_anc_off", CMF_BUDS_PRO_2),
+      bytes([2, 2, 1, 7, 20, 3, 1, 7, 20]))
+
+  def test_option_not_offered_for_that_gesture_is_rejected(self):
+    self.assertRaises(ValueError, ne.gesture_records,
+                      "left:double_tap:volume_up", CMF_BUDS_PRO_2)
+
+  def test_malformed_values_are_rejected(self):
+    for value in ("", "left", "left:double_tap", "middle:double_tap:play_pause",
+                  "left:quad_tap:play_pause", "left:double_tap:play_pause:x"):
+      self.assertRaises(ValueError, ne.gesture_records, value, CMF_BUDS_PRO_2)
+
+  def test_unmapped_model_cannot_write(self):
+    self.assertRaises(ValueError, ne.gesture_records,
+                      "left:double_tap:play_pause", ne.UNKNOWN_MODEL)
+
+  def test_cmf_buds_pro_2_resolves(self):
+    self.assertEqual(ne.resolve_model("CMF Buds Pro 2")["base"], "B172")
+    self.assertEqual(ne.resolve_model("CMF Buds 2")["base"], "unknown")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 # Nothing Audio Control Plugin for Omarchy
 
 A widget for Nothing and CMF earbuds in the Omarchy bar: per-earbud and case
-battery, noise control, equaliser presets, bass enhance, low latency and wear
-detection. Talks to the earbuds directly over Bluetooth RFCOMM — no daemon, no
-external CLI, nothing to install.
+battery, noise control, equaliser presets, bass enhance, low latency, wear
+detection and touch controls. Talks to the earbuds directly over Bluetooth
+RFCOMM — no daemon, no external CLI, nothing to install.
 
 ![The panel open from the Omarchy bar, showing battery, noise control, equaliser and options](preview.png)
 
@@ -26,8 +26,12 @@ established — nothing that is guessed.
 | Low latency, wear detection | yes | yes | yes |
 | Equaliser | yes | confirmed presets only | **hidden** |
 | Bass enhance | yes | **hidden** | **hidden** |
+| Touch controls | mapped models only | mapped models only | **hidden** |
 
 **Verified:** Nothing Ear (a) — `B162`.
+
+**Identified:** CMF Buds Pro 2 — `B172`, touch controls confirmed against the
+Nothing X app; equaliser and bass not yet mapped.
 
 Equaliser ids and the bass encoding are genuinely per model. CMF uses a
 different preset set entirely, and the bass `level * 2` encoding is known to
@@ -201,6 +205,17 @@ from real hardware.
   trailer covers the bytes after the header, not the whole frame, while it
   still accepts whole-frame CRCs on what it is sent. The parser accepts either
   form; with whole-frame only, every reply from these buds was dropped.
+- **Touch controls are four-byte records**: device (2 left, 3 right, 4 the
+  case dial), button (1), gesture type, action. `0x18` get returns a count
+  and the records; `0x03` set takes the same shape. Types: `2` double tap,
+  `3` triple tap, `7` tap and hold, `9` double tap and hold. Actions: `1` none,
+  `2` play/pause, `8` skip back, `9` skip forward, `11` voice assistant,
+  `18` volume up, `19` volume down, and the noise-control cycles `10` ANC,
+  transparency and off, `22` ANC and transparency, `20` ANC and off,
+  `21` transparency and off. Each was set in the Nothing X app and read back
+  on CMF Buds Pro 2 (fw 1.0.1.74), and a value written here appeared in the
+  app. The app writes a noise-control cycle to both buds, and the buds do not
+  sync it themselves.
 - A **wrong RFCOMM channel fails silently** — the link opens and the buds
   never answer. The test for a correct channel is a battery query returning
   data, not `connect()` succeeding.
@@ -213,7 +228,8 @@ a packet capture, or a second independent implementation.
 ## Not implemented
 
 Custom and graphic EQ (the payload has no primary source and needs a capture
-first), find-my, codec switching, gesture remapping, fit test. The protocol
+first), find-my, codec switching, fit test. Touch controls are mapped only on
+CMF Buds Pro 2; the case dial's records are read but not offered. The protocol
 layer makes each of these small additions.
 
 Most of the wear-detection settings block is also unmapped: the reply carries
