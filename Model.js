@@ -22,6 +22,34 @@ var EQ_PRESETS = [
   { key: "custom", label: "Custom" }
 ]
 
+var GESTURE_SIDES = [
+  { key: "left", label: "Left" },
+  { key: "right", label: "Right" }
+]
+
+var GESTURES = [
+  { key: "double_tap", label: "Double tap" },
+  { key: "triple_tap", label: "Triple tap" },
+  { key: "tap_and_hold", label: "Tap and hold" },
+  { key: "double_tap_and_hold", label: "Double tap and hold" }
+]
+
+// Labels follow the Nothing X app. The noise_* cycles are one shared setting
+// for both buds; the helper writes them to both.
+var GESTURE_ACTIONS = [
+  { key: "play_pause", label: "Play/pause" },
+  { key: "skip_forward", label: "Skip forward" },
+  { key: "skip_back", label: "Skip back" },
+  { key: "volume_up", label: "Volume up" },
+  { key: "volume_down", label: "Volume down" },
+  { key: "noise_control", label: "ANC, transparency, off" },
+  { key: "noise_anc_transparency", label: "ANC, transparency" },
+  { key: "noise_anc_off", label: "ANC, off" },
+  { key: "noise_transparency_off", label: "Transparency, off" },
+  { key: "voice_assistant", label: "Voice assistant" },
+  { key: "none", label: "No action" }
+]
+
 var BATTERY_ROWS = [
   { key: "left", label: "Left" },
   { key: "right", label: "Right" },
@@ -60,6 +88,7 @@ function defaultStatus() {
     model: { base: "unknown", name: "", known: false, support: "unknown" },
     latency: { enabled: false, available: false },
     inEar: { enabled: false, available: false },
+    gestures: defaultGestures(),
     error: "",
     errorCode: ""
   }
@@ -144,7 +173,83 @@ function parseStatus(raw) {
   }
   status.latency = normalizeToggle(parsed.latency)
   status.inEar = normalizeToggle(parsed.inEar)
+  status.gestures = normalizeGestures(parsed.gestures)
   return status
+}
+
+function defaultGestures() {
+  return { left: {}, right: {}, options: {}, available: false }
+}
+
+function findByKey(list, key) {
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].key === key) return list[i]
+  }
+  return null
+}
+
+// Only gestures and actions this file can label survive, so a newer helper
+// cannot put an unlabelled chip in the panel.
+function normalizeGestures(raw) {
+  var out = defaultGestures()
+  if (!raw || typeof raw !== "object") return out
+  var options = raw.options && typeof raw.options === "object" ? raw.options : {}
+  for (var i = 0; i < GESTURES.length; i++) {
+    var gesture = GESTURES[i].key
+    var offered = Array.isArray(options[gesture]) ? options[gesture] : []
+    var known = []
+    for (var j = 0; j < offered.length; j++) {
+      if (findByKey(GESTURE_ACTIONS, offered[j]) && known.indexOf(offered[j]) === -1) {
+        known.push(offered[j])
+      }
+    }
+    if (known.length > 0) out.options[gesture] = known
+  }
+  for (var k = 0; k < GESTURE_SIDES.length; k++) {
+    var side = GESTURE_SIDES[k].key
+    var current = raw[side] && typeof raw[side] === "object" ? raw[side] : {}
+    for (var gestureKey in out.options) {
+      var action = current[gestureKey]
+      if (typeof action === "string" && findByKey(GESTURE_ACTIONS, action)) {
+        out[side][gestureKey] = action
+      }
+    }
+  }
+  out.available = raw.available === true && Object.keys(out.options).length > 0
+  return out
+}
+
+// One entry per gesture the device offers, in a fixed order, each with its
+// labelled options: the rows the panel draws and the cursor walks.
+function gestureRows(status) {
+  var gestures = status && status.gestures ? status.gestures : defaultGestures()
+  if (!gestures.available) return []
+  var out = []
+  for (var i = 0; i < GESTURES.length; i++) {
+    var offered = gestures.options[GESTURES[i].key]
+    if (!offered) continue
+    var options = []
+    for (var j = 0; j < offered.length; j++) {
+      options.push({ key: offered[j], label: findByKey(GESTURE_ACTIONS, offered[j]).label })
+    }
+    out.push({ key: GESTURES[i].key, label: GESTURES[i].label, options: options })
+  }
+  return out
+}
+
+function isSharedGestureAction(action) {
+  return String(action).indexOf("noise_") === 0
+}
+
+// What the device reports for the gesture a pending write targets, in the
+// write's own `side:gesture:action` shape so it can settle against it.
+function gestureSelection(status, pending) {
+  var parts = String(pending || "").split(":")
+  if (parts.length !== 3) return ""
+  var gestures = status && status.gestures ? status.gestures : defaultGestures()
+  var side = gestures[parts[0]] || {}
+  var action = side[parts[1]]
+  return action ? parts[0] + ":" + parts[1] + ":" + action : ""
 }
 
 function normalizeToggle(raw) {

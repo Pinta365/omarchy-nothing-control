@@ -188,6 +188,24 @@ Item {
 
   function setAnc(mode) { runAction("anc", "set-anc", mode) }
   function setEq(preset) { runAction("eq", "set-eq", preset) }
+  function setGesture(side, gesture, action) {
+    runAction("gesture", "set-gesture", side + ":" + gesture + ":" + action)
+  }
+
+  // The optimistic value wins while a write is in flight, as with the other
+  // controls. A noise-control cycle is written to both buds, so it shows on
+  // whichever side is being looked at.
+  function gestureAction(side, gesture) {
+    if (pendingField === "gesture") {
+      var parts = pendingValue.split(":")
+      if (parts[1] === gesture
+          && (parts[0] === side || Model.isSharedGestureAction(parts[2]))) {
+        return parts[2]
+      }
+    }
+    var current = status.gestures[side] || {}
+    return current[gesture] || ""
+  }
   // Bass carries a level as well as a flag, so its pending value is the level
   // it was set to, or "off". Model.bassSelection reports in the same shape,
   // which is what lets the optimistic value settle against a real reading.
@@ -238,6 +256,7 @@ Item {
       var reported = pendingField === "anc" ? parsed.anc.mode
         : pendingField === "eq" ? parsed.eq.preset
         : pendingField === "bass" ? Model.bassSelection(parsed)
+        : pendingField === "gesture" ? Model.gestureSelection(parsed, pendingValue)
         : (parsed[pendingField] && parsed[pendingField].enabled ? "on" : "off")
       if (reported === pendingValue) clearPending()
     }

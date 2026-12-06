@@ -71,10 +71,45 @@ CMD_LATENCY_GET = 0x41
 CMD_FIRMWARE = 0x42
 CMD_BASS_GET = 0x4E
 CMD_BASS_SET = 0x51
+CMD_GESTURE_SET = 0x03
+CMD_GESTURE_GET = 0x18
 
 # 6 is absent from the wire enum; the gap is real, not a transcription slip.
 ANC_MODES = {"high": 1, "mid": 2, "low": 3, "adaptive": 4, "off": 5, "transparency": 7}
 ANC_NAMES = {value: name for name, value in ANC_MODES.items()}
+
+# Touch-control gestures. A record is four bytes: device (2 left, 3 right,
+# 4 the CMF Buds Pro 2 case dial), button (always 1 for a bud), gesture type,
+# action. The GET reply is a count followed by records; a SET takes the same
+# shape. Gesture types and action ids were confirmed on CMF Buds Pro 2 (B172,
+# fw 1.0.1.74) against the Nothing X app, 2026-12-06: each value was set in
+# the app and read back here, and a value written here showed up in the app.
+GESTURE_SIDES = {"left": 2, "right": 3}
+GESTURE_SIDE_NAMES = {value: name for name, value in GESTURE_SIDES.items()}
+GESTURE_TYPES = {
+  "double_tap": 2,
+  "triple_tap": 3,
+  "tap_and_hold": 7,
+  "double_tap_and_hold": 9,
+}
+GESTURE_TYPE_NAMES = {value: name for name, value in GESTURE_TYPES.items()}
+GESTURE_ACTIONS = {
+  "none": 1,
+  "play_pause": 2,
+  "skip_back": 8,
+  "skip_forward": 9,
+  "noise_control": 10,  # cycles ANC, transparency and off
+  "voice_assistant": 11,
+  "volume_up": 18,
+  "volume_down": 19,
+  "noise_anc_off": 20,
+  "noise_transparency_off": 21,
+  "noise_anc_transparency": 22,
+}
+GESTURE_ACTION_NAMES = {value: name for name, value in GESTURE_ACTIONS.items()}
+# The noise-control cycle is one setting in the Nothing X app: it writes the
+# same action to both buds, and the buds do not sync it between themselves.
+GESTURE_SHARED_ACTIONS = {10, 20, 21, 22}
 
 # Per-model capabilities.
 #
@@ -106,6 +141,21 @@ MODELS = [
       "custom": 5,
     },
     "bass_max": 5,
+  },
+  {
+    "base": "B172",
+    "name": "CMF Buds Pro 2",
+    "pattern": r"cmf buds pro 2",
+    "channel": 15,
+    # Only touch controls are mapped; the equaliser and bass are not. Each
+    # gesture's options are the ones the Nothing X app offers for it.
+    "gestures": {
+      "double_tap": ["play_pause", "skip_back", "skip_forward", "voice_assistant", "none"],
+      "triple_tap": ["skip_back", "skip_forward", "voice_assistant", "none"],
+      "tap_and_hold": ["noise_control", "noise_anc_transparency", "noise_anc_off",
+                       "noise_transparency_off", "voice_assistant", "none"],
+      "double_tap_and_hold": ["volume_up", "volume_down", "voice_assistant", "none"],
+    },
   },
 ]
 
@@ -183,6 +233,7 @@ UNKNOWN_MODEL = {
   "channel": RFCOMM_CHANNEL,
   "eq": None,
   "bass_max": None,
+  "gestures": None,
 }
 
 
@@ -252,6 +303,18 @@ class Frame:
     self.payload = payload
 
 
+def crc_matches(raw):
+  """Check a received frame's CRC trailer.
+
+  Most models cover the whole frame, start byte included. CMF Buds Pro 2
+  (B172, fw 1.0.1.74) covers only the payload in its replies, while still
+  accepting whole-frame CRCs on what it is sent; confirmed on captured battery
+  and gesture replies. Either form is accepted.
+  """
+  wire = struct.unpack_from("<H", raw, len(raw) - 2)[0]
+  return wire in (crc16(raw[:-2]), crc16(raw[HEADER_SIZE:-2]))
+
+
 class FrameParser:
   """Resynchronising byte-stream parser.
 
@@ -284,7 +347,7 @@ class FrameParser:
         return
       raw = bytes(self._buf[:total])
       del self._buf[:total]
-      if crc_size and crc16(raw[:-2]) != struct.unpack_from("<H", raw, total - 2)[0]:
+      if crc_size and not crc_matches(raw):
         continue
       yield Frame(
         opcode=command & 0xFF,
@@ -513,6 +576,74 @@ def bass_wire_level(value):
   return int(level * 2)
 
 
+def gesture_table(model):
+  """The gestures a model offers, keeping only names the protocol knows."""
+  table = model.get("gestures") or {}
+  if not isinstance(table, dict):
+    return {}
+  out = {}
+  for gesture in GESTURE_TYPES:
+    actions = table.get(gesture)
+    if isinstance(actions, list):
+      known = [action for action in actions if action in GESTURE_ACTIONS]
+      if known:
+        out[gesture] = known
+  return out
+
+
+def parse_gestures(payload, model):
+  """Current action per bud and gesture, limited to what the model maps.
+
+  Records for other devices (the case dial) and unmapped gestures are skipped;
+  an action id the table does not know is reported as "unknown".
+  """
+  table = gesture_table(model)
+  current = {"left": {}, "right": {}}
+  if payload:
+    count = payload[0]
+    for index in range(count):
+      base = 1 + index * 4
+      if base + 3 >= len(payload):
+        break
+      device, button, kind, action = payload[base:base + 4]
+      side = GESTURE_SIDE_NAMES.get(device)
+      gesture = GESTURE_TYPE_NAMES.get(kind)
+      if side is None or button != 1 or gesture not in table:
+        continue
+      current[side][gesture] = GESTURE_ACTION_NAMES.get(action, "unknown")
+  return {
+    "left": current["left"],
+    "right": current["right"],
+    "options": table,
+    "available": bool(payload) and bool(table),
+  }
+
+
+def gesture_records(value, model):
+  """Validate `side:gesture:action` and return the SET payload.
+
+  Shared actions (the noise-control cycle) are written to both buds, as the
+  Nothing X app does.
+  """
+  parts = str(value).split(":")
+  if len(parts) != 3:
+    raise ValueError("expected side:gesture:action, got %r" % value)
+  side, gesture, action = parts
+  table = gesture_table(model)
+  if not table:
+    raise ValueError("touch controls are not mapped for this device")
+  if side not in GESTURE_SIDES:
+    raise ValueError("side must be left or right, got %r" % side)
+  if action not in table.get(gesture, []):
+    raise ValueError("%r is not an option for %r on this device" % (action, gesture))
+  wire = GESTURE_ACTIONS[action]
+  sides = ["left", "right"] if wire in GESTURE_SHARED_ACTIONS else [side]
+  payload = bytes([len(sides)])
+  for name in sides:
+    payload += bytes([GESTURE_SIDES[name], 1, GESTURE_TYPES[gesture], wire])
+  return payload
+
+
 def parse_latency(payload):
   """Low latency mode. Note the wire is 1 for on and 2 for off, not 0."""
   if not payload:
@@ -685,6 +816,10 @@ def read_status(session, address, model):
     status["bass"] = parse_bass(session.request(CMD_BASS_GET, DIR_GET) or b"")
   status["latency"] = parse_latency(session.request(CMD_LATENCY_GET, DIR_GET) or b"")
   status["inEar"] = parse_in_ear(session.request(CMD_IED_GET, DIR_GET) or b"")
+  # Gated on a mapping like the equaliser: the ids are per model.
+  if gesture_table(model):
+    status["gestures"] = parse_gestures(
+      session.request(CMD_GESTURE_GET, DIR_GET) or b"", model)
   return status
 
 
@@ -911,6 +1046,14 @@ def run(args):
       result["error"] = str(exc)
       result["errorCode"] = "bad_value"
       return result
+  if args.command == "set-gesture":
+    try:
+      gesture_records(args.value, model)
+    except ValueError as exc:
+      result["ok"] = False
+      result["error"] = str(exc)
+      result["errorCode"] = "unsupported" if not gesture_table(model) else "bad_value"
+      return result
   if args.command == "set-bass":
     try:
       bass_wire_level(args.value)
@@ -970,6 +1113,11 @@ def run(args):
         session.request(CMD_IED_SET, DIR_SET, bytes([1, 1, 1 if enabled else 0]))
         time.sleep(RETRY_AFTER_WRITE)
         result["inEar"] = parse_in_ear(session.request(CMD_IED_GET, DIR_GET) or b"")
+      elif args.command == "set-gesture":
+        session.request(CMD_GESTURE_SET, DIR_SET, gesture_records(args.value, model))
+        time.sleep(RETRY_AFTER_WRITE)
+        result["gestures"] = parse_gestures(
+          session.request(CMD_GESTURE_GET, DIR_GET) or b"", model)
       elif args.command == "probe":
         sys.stdout.write(
           probe(session, address, bluez, model, args.progress) + "\n")
@@ -1012,7 +1160,8 @@ def main(argv=None):
   parser = argparse.ArgumentParser(description="Nothing Ear (a) control helper")
   parser.add_argument("command", nargs="?", default="status",
                       choices=["status", "set-anc", "set-eq", "read-eq", "set-bass",
-                               "set-latency", "set-in-ear", "listen", "watch", "probe"])
+                               "set-latency", "set-in-ear", "set-gesture",
+                               "listen", "watch", "probe"])
   parser.add_argument("value", nargs="?", default="")
   parser.add_argument("--device", default="", help="Bluetooth address; auto-detected when omitted")
   parser.add_argument("--channel", type=int, default=0,

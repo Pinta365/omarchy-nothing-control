@@ -46,11 +46,17 @@ Panel {
   readonly property var eqPresets: Model.eqPresetsFor(ear.status)
   readonly property var toggles: Model.toggleRows(ear.status)
   readonly property bool eqAvailable: ear.status.eq.available && eqPresets.length > 0
+  readonly property var gestureRows: Model.gestureRows(ear.status)
+  property string gestureSide: "left"
 
   readonly property var sections: {
     var out = []
     if (ear.status.anc.available) out.push("anc")
     if (root.eqAvailable) out.push("eq")
+    if (gestureRows.length > 0) {
+      out.push("gesture-side")
+      for (var i = 0; i < gestureRows.length; i++) out.push("gesture:" + gestureRows[i].key)
+    }
     if (toggles.length > 0) out.push("options")
     return out
   }
@@ -58,6 +64,13 @@ Panel {
   function rowsFor(section) {
     if (section === "anc") return ancModes
     if (section === "eq") return eqPresets
+    if (section === "gesture-side") return Model.GESTURE_SIDES
+    if (section.indexOf("gesture:") === 0) {
+      for (var i = 0; i < gestureRows.length; i++) {
+        if ("gesture:" + gestureRows[i].key === section) return gestureRows[i].options
+      }
+      return []
+    }
     return toggles
   }
 
@@ -106,6 +119,10 @@ Panel {
     var key = rows[focusIndex].key
     if (focusSection === "anc") ear.setAnc(key)
     else if (focusSection === "eq") ear.setEq(key)
+    else if (focusSection === "gesture-side") gestureSide = key
+    else if (focusSection.indexOf("gesture:") === 0) {
+      ear.setGesture(gestureSide, focusSection.slice("gesture:".length), key)
+    }
     else ear.setToggle(key, !ear.toggleState(key))
   }
 
@@ -298,6 +315,69 @@ Panel {
                 hasCursor: root.rowHasCursor("eq", index)
                 onEntered: root.takeCursor("eq", index)
                 onActivated: ear.setEq(modelData.key)
+              }
+            }
+          }
+
+          PanelSeparator { width: parent.width; visible: root.gestureRows.length > 0 }
+
+          PanelSectionHeader {
+            width: parent.width
+            visible: root.gestureRows.length > 0
+            text: "Touch controls"
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          // Each bud is set on its own, so one side is shown at a time.
+          Flow {
+            width: column.width
+            spacing: Style.space(6)
+            visible: root.gestureRows.length > 0
+
+            Repeater {
+              model: root.gestureRows.length > 0 ? Model.GESTURE_SIDES : []
+              Chip {
+                label: modelData.label
+                selected: root.gestureSide === modelData.key
+                hasCursor: root.rowHasCursor("gesture-side", index)
+                onEntered: root.takeCursor("gesture-side", index)
+                onActivated: root.gestureSide = modelData.key
+              }
+            }
+          }
+
+          Repeater {
+            model: root.gestureRows
+            Column {
+              id: gestureRow
+              readonly property string gestureKey: modelData.key
+              readonly property var gestureOptions: modelData.options
+              width: column.width
+              spacing: Style.space(4)
+
+              Text {
+                width: parent.width
+                text: modelData.label
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+
+              Flow {
+                width: parent.width
+                spacing: Style.space(6)
+
+                Repeater {
+                  model: gestureRow.gestureOptions
+                  Chip {
+                    label: modelData.label
+                    selected: ear.gestureAction(root.gestureSide, gestureRow.gestureKey) === modelData.key
+                    hasCursor: root.rowHasCursor("gesture:" + gestureRow.gestureKey, index)
+                    onEntered: root.takeCursor("gesture:" + gestureRow.gestureKey, index)
+                    onActivated: ear.setGesture(root.gestureSide, gestureRow.gestureKey, modelData.key)
+                  }
+                }
               }
             }
           }
