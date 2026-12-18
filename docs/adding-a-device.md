@@ -130,8 +130,8 @@ self.assertEqual(ne.resolve_model("Nothing Ear (a)")["base"], "B162")
 ```
 
 `test_other_devices_fall_back_to_unknown` lists names that must stay
-unrecognised, including `CMF Buds 2` and `Nothing Ear (3)`. If you just added
-one of those, move it out of that list.
+unrecognised, such as `Nothing Ear (3)`. If you just added one of those, move it
+out of that list.
 
 Then run the checks in [contributing.md](contributing.md).
 

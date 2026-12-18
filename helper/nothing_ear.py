@@ -161,6 +161,36 @@ MODELS = [
       "double_tap_and_hold": ["volume_up", "volume_down", "voice_assistant", "none"],
     },
   },
+  {
+    "base": "B179",
+    "name": "CMF Buds 2",
+    "pattern": r"^cmf buds 2$",
+    # Issue #2, fw 1.0.1.52. Channel 15 refuses the connection; 16 answers. Its
+    # equaliser preset reads on 0x50, not 0x1f. The preset ids were read back
+    # against the app (dirac 0, rock 1, electronic 2, pop 3, enhance_vocals 4,
+    # classical 5, custom 6) and BudsLink's B179 table agrees, which also sets
+    # it with 0x1d. That write is not confirmed on hardware here, so the
+    # equaliser stays off until it is. Bass is unconfirmed and stays off too.
+    "channel": 16,
+    "support": "identified",
+  },
+  {
+    "base": "B174",
+    "name": "Nothing Ear (open)",
+    "pattern": r"^nothing ear \(open\)$",
+    # Issue #3, fw 1.0.1.28. No noise control: the report decodes it as
+    # unavailable. Equaliser presets were not verified.
+    "channel": 15,
+    "support": "identified",
+  },
+  {
+    "base": "B171",
+    "name": "Nothing Ear",
+    "pattern": r"^nothing ear$",
+    # Issue #5, fw 1.0.1.52. Equaliser presets were not verified.
+    "channel": 15,
+    "support": "identified",
+  },
 ]
 
 

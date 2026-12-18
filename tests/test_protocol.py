@@ -172,8 +172,39 @@ class ModelDetection(unittest.TestCase):
 
   def test_other_devices_fall_back_to_unknown(self):
     # CMF uses a different preset set entirely, so guessing would mislabel it.
-    for name in ("CMF Buds 2", "Nothing Ear (3)", "", None):
+    for name in ("CMF Buds 3", "Nothing Ear (3)", "", None):
       self.assertEqual(ne.resolve_model(name)["base"], "unknown")
+
+  def test_identified_models_resolve_with_their_channel(self):
+    # Name -> (base, channel). CMF Buds 2 answers on 16, not 15.
+    for name, base, channel in (("CMF Buds 2", "B179", 16),
+                                ("Nothing Ear (open)", "B174", 15),
+                                ("Nothing Ear", "B171", 15)):
+      model = ne.resolve_model(name)
+      self.assertEqual(model["base"], base, msg=name)
+      self.assertEqual(model["channel"], channel, msg=name)
+
+  def test_identified_models_carry_only_what_was_confirmed(self):
+    # Battery, noise control, latency and wear detection are assumed; the
+    # equaliser, bass and gestures stay off until they are confirmed.
+    for base in ("B179", "B174", "B171"):
+      model = next(m for m in ne.MODELS if m["base"] == base)
+      self.assertEqual(ne.support_state(model), "identified", msg=base)
+      self.assertNotIn("eq", model, msg=base)
+      self.assertNotIn("bass_max", model, msg=base)
+      self.assertNotIn("gestures", model, msg=base)
+
+  def test_anchored_patterns_do_not_borrow_a_neighbour(self):
+    # resolve_model uses re.search on the lowercased name, so the anchors are
+    # what keep an exact name mapping while a sibling falls through.
+    for name, base in (("CMF Buds 2 Plus", "unknown"),
+                       ("CMF Buds 2a", "unknown"),
+                       ("CMF Buds Pro 2", "B172"),
+                       ("Nothing Ear (a)", "B162"),
+                       ("Nothing Ear (1)", "unknown"),
+                       ("Nothing Ear (2)", "unknown"),
+                       ("Nothing Ear (open)", "B174")):
+      self.assertEqual(ne.resolve_model(name)["base"], base, msg=name)
 
   def test_support_states_distinguish_unknown_and_incomplete_models(self):
     self.assertEqual(ne.support_state(ne.UNKNOWN_MODEL), "unknown")
@@ -239,12 +270,12 @@ class LocalModelOverlay(unittest.TestCase):
     for contents in ('[{"base": "B999", "eq": {}}]',
                      '[{"base": "B998", "pattern": "cmf buds ((2"}]',
                      '[{"base": "B997", "pattern": null}]',
-                     '[{"pattern": "^cmf buds 2$"}]',
+                     '[{"pattern": "^cmf buds 3$"}]',
                      '[["not", "a", "dict"]]',
                      '{"base": "B995"}',
                      'not json at all'):
       self.overlay(contents)
-      self.assertEqual(ne.resolve_model("CMF Buds 2")["base"], "unknown",
+      self.assertEqual(ne.resolve_model("CMF Buds 3")["base"], "unknown",
                        msg=contents)
       self.assertEqual(ne.resolve_model("Nothing Ear (a)")["base"], "B162",
                        msg=contents)
@@ -441,7 +472,7 @@ class Gestures(unittest.TestCase):
 
   def test_cmf_buds_pro_2_resolves(self):
     self.assertEqual(ne.resolve_model("CMF Buds Pro 2")["base"], "B172")
-    self.assertEqual(ne.resolve_model("CMF Buds 2")["base"], "unknown")
+    self.assertEqual(ne.resolve_model("CMF Buds 2 Plus")["base"], "unknown")
 
 
 if __name__ == "__main__":
