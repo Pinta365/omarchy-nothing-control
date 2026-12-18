@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // A pair of stemmed earbuds, drawn rather than set in a font.
 //
@@ -10,7 +11,7 @@ Item {
   id: root
 
   property real iconSize: Style.font.icon
-  property color color: Color.foreground
+  property color color: Commons.Color.foreground
 
   implicitWidth: iconSize * 1.05
   implicitHeight: iconSize
