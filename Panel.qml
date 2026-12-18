@@ -24,13 +24,6 @@ Panel {
   readonly property bool barTextVisible: showBatteryText && present
     && ear.barLevel !== Model.LEVEL_UNKNOWN
 
-  TextMetrics {
-    id: levelMetrics
-    font.family: root.fontFamily
-    font.pixelSize: Style.font.body
-    text: Model.levelText(ear.barLevel)
-  }
-
   visible: present || !hideWhenDisconnected
 
   implicitWidth: button.implicitWidth
@@ -143,26 +136,18 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
+    // BarIconButton grows its slot by the label's own extent, so slotSize stays
+    // the icon's: counting the text here too would widen the slot twice. The
+    // label is a bar label, so it takes the bar's icon font, not the panel's.
     slotSize: Style.bar.iconSlot
-      + (root.barTextVisible ? levelMetrics.width + Style.space(5) : 0)
+    labelText: root.barTextVisible ? Model.levelText(ear.barLevel) : ""
+    foreground: ear.barLevelLow ? root.urgent : root.foreground
     iconComponent: Component {
       Item {
-        RowLayout {
+        NothingEarIcon {
           anchors.centerIn: parent
-          spacing: Style.space(4)
-
-          NothingEarIcon {
-            iconSize: Style.space(13)
-            color: root.present ? (ear.barLevelLow ? root.urgent : root.foreground) : root.dim
-          }
-
-          Text {
-            visible: root.barTextVisible
-            text: Model.levelText(ear.barLevel)
-            color: ear.barLevelLow ? root.urgent : root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-          }
+          iconSize: Style.space(13)
+          color: root.present ? (ear.barLevelLow ? root.urgent : root.foreground) : root.dim
         }
       }
     }
