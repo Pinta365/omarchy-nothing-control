@@ -30,12 +30,12 @@ established — nothing that is guessed.
 
 **Verified:** Nothing Ear (a) — `B162`.
 
-**Identified:** CMF Buds Pro 2 — `B172`, touch controls confirmed against the
-Nothing X app; equaliser and bass not yet mapped. CMF Buds 2 — `B179`, answers
-on channel 16 and reads its equaliser on a different opcode; the equaliser and
-bass stay hidden until the write is confirmed. Nothing Ear (open) — `B174`, no
-noise control; equaliser not verified. Nothing Ear — `B171`, equaliser not
-verified.
+**Identified:** CMF Buds Pro 2 — `B172`, CMF Buds 2 — `B179`, Nothing Ear
+(open) — `B174`, Nothing Ear — `B171`.
+
+[docs/devices.md](docs/devices.md) has the per-model detail: what is confirmed,
+who confirmed it, and what each model still needs. If you own one, that is the
+place to see how you can help.
 
 Equaliser ids and the bass encoding are genuinely per model. CMF uses a
 different preset set entirely, and the bass `level * 2` encoding is known to

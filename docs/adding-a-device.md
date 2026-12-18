@@ -137,7 +137,9 @@ Then run the checks in [contributing.md](contributing.md).
 
 ### 4. Document it
 
-- Add the device to the **Verified** line in `README.md`, if it is verified.
+- Add or update the device's section and row in [devices.md](devices.md):
+  what you confirmed, firmware, and what is still missing. Credit yourself.
+- Add it to the **Verified** or **Identified** line in `README.md`.
 - Anything that surprised you on the wire goes under the README's traps list.
 
 ### 5. Open the pull request
