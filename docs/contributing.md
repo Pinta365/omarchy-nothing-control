@@ -47,8 +47,10 @@ section of `README.md`. Read it before changing anything on the wire.
   `AGENTS.md` or `CLAUDE.md`: it would steer the agents of everyone who installs
   the plugin. CI fails on either.
 - **Keep reports redacted.** The device-info block (`0x06`) carries the serial
-  number and Bluetooth address, and `redact()` drops the values. Never paste a
-  raw `0x06` payload into an issue or pull request.
+  number and Bluetooth address, and the multipoint list (`0x28`) carries a
+  paired device's address and this machine's Bluetooth name; `redact()` drops
+  the values in both. Never paste a raw `0x06` or `0x28` payload into an issue
+  or pull request.
 
 ## Checks
 

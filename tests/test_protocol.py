@@ -316,5 +316,40 @@ class Values(unittest.TestCase):
     self.assertRaises(ValueError, ne.bool_value, "yes")
 
 
+class Redaction(unittest.TestCase):
+  def test_device_info_keeps_field_shape_and_drops_values(self):
+    payload = b"\x01" + b"1,4,SN000000000000\r\n2,4,C0:FF:EE:00:11:22\r\n"
+    out = ne.redact(ne.CMD_DEVICE_INFO, payload)
+    self.assertIn("1,4,<14 chars>", out)
+    self.assertIn("2,4,<17 chars>", out)
+    self.assertNotIn("SN000000000000", out)
+    self.assertNotIn("C0:FF:EE:00:11:22", out)
+
+  def test_multipoint_drops_the_peer_address_and_host_name(self):
+    # Shape observed on CMF Buds 2: a 3-byte header then the list body, which
+    # carries a paired peer's Bluetooth address and this host's name in ASCII.
+    payload = bytes.fromhex("040101") + b"my-laptop" + bytes.fromhex("aabbccddeeff")
+    out = ne.redact(ne.CMD_MULTIPOINT, payload)
+    self.assertIn("04:01:01", out)
+    self.assertIn(str(len(payload)), out)
+    self.assertNotIn("my-laptop", out)
+    # The body must not leak into the report at all, not even as hex.
+    self.assertNotIn("aabbccddeeff", out.replace(":", "").lower())
+
+  def test_multipoint_keeps_the_header_but_nothing_else(self):
+    payload = bytes.fromhex("040101") + b"\x00" * 20
+    self.assertEqual(ne.redact(ne.CMD_MULTIPOINT, payload),
+                     "redacted; header 04:01:01; %d bytes" % len(payload))
+
+  def test_multipoint_empty_payload_has_no_header(self):
+    out = ne.redact(ne.CMD_MULTIPOINT, b"")
+    self.assertNotIn("header", out)
+    self.assertIn("0 bytes", out)
+
+  def test_other_opcodes_are_left_unchanged(self):
+    self.assertEqual(ne.redact(ne.CMD_ANC_GET, bytes([1, 7, 0])), "01:07:00")
+    self.assertEqual(ne.redact(ne.CMD_BATTERY, b""), "(empty)")
+
+
 if __name__ == "__main__":
   unittest.main()

@@ -66,6 +66,10 @@ CMD_ANC_SET = 0x0F
 CMD_EQ_SET = 0x10
 CMD_ANC_GET = 0x1E
 CMD_EQ_GET = 0x1F
+# The multipoint connected-device list. On CMF Buds 2 the reply carries a paired
+# peer's Bluetooth address and this host's Bluetooth name in plain ASCII, so it
+# is redacted like the device-info block rather than dumped raw.
+CMD_MULTIPOINT = 0x28
 CMD_LATENCY_SET = 0x40
 CMD_LATENCY_GET = 0x41
 CMD_FIRMWARE = 0x42
@@ -722,19 +726,27 @@ PROBE_SKIP = {0x02, 0x14, 0x44}
 def redact(opcode, payload):
   """Hex for the report, minus anything personally identifying.
 
-  The device-info block is ASCII and carries the serial number and the
-  Bluetooth address. Its *shape* is what helps map a model, so the field
-  structure is kept and the values are dropped. A report nobody can safely
-  paste in public is a report nobody will send.
+  Two replies carry personal data. The device-info block is ASCII and carries
+  the serial number and the Bluetooth address; its *shape* is what helps map a
+  model, so the field structure is kept and the values are dropped. The
+  multipoint list carries a paired peer's Bluetooth address and this host's
+  Bluetooth name, both in plain ASCII; for that one only the leading header
+  bytes and the total length survive, which keeps the shape recognisable without
+  identifying anyone. A report nobody can safely paste in public is a report
+  nobody will send.
   """
-  if opcode != CMD_DEVICE_INFO:
-    return payload.hex(":") or "(empty)"
-  rows = []
-  for line in payload[1:].decode("ascii", errors="replace").splitlines():
-    parts = line.split(",")
-    if len(parts) == 3:
-      rows.append("%s,%s,<%d chars>" % (parts[0], parts[1], len(parts[2])))
-  return "redacted; fields: " + "; ".join(rows) if rows else "redacted"
+  if opcode == CMD_DEVICE_INFO:
+    rows = []
+    for line in payload[1:].decode("ascii", errors="replace").splitlines():
+      parts = line.split(",")
+      if len(parts) == 3:
+        rows.append("%s,%s,<%d chars>" % (parts[0], parts[1], len(parts[2])))
+    return "redacted; fields: " + "; ".join(rows) if rows else "redacted"
+  if opcode == CMD_MULTIPOINT:
+    header = payload[:3].hex(":")
+    return ("redacted; header %s; %d bytes" % (header, len(payload)) if header
+            else "redacted; %d bytes" % len(payload))
+  return payload.hex(":") or "(empty)"
 
 
 PROBE_TOTAL = 0x100
@@ -806,9 +818,11 @@ def probe(session, address, bluez, model, progress=False):
   lines.append("")
   lines.append("### Privacy")
   lines.append("")
-  lines.append("The device-info block (`0x06`) is redacted above: it carries the serial")
-  lines.append("number and the Bluetooth address in plain ASCII, and neither is needed")
-  lines.append("to map a model. Its field structure is kept because that part is useful.")
+  lines.append("Two replies are redacted above. The device-info block (`0x06`) carries")
+  lines.append("the serial number and the Bluetooth address in plain ASCII; its field")
+  lines.append("structure is kept because that part is useful for mapping a model. The")
+  lines.append("multipoint list (`0x28`) carries a paired peer's address and this")
+  lines.append("machine's Bluetooth name, so only its header bytes and length survive.")
   lines.append("Everything else is raw device state. Check it before posting if in doubt.")
   return "\n".join(lines)
 

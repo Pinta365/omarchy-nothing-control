@@ -41,8 +41,9 @@ asks you to select each equaliser preset in Nothing X, name it, and reads its ra
 id back after you close the app. The names are yours to give, so a device whose
 presets differ from Nothing's -- CMF's, for instance -- maps just the same. It produces one redacted report and only opens an issue
 if you agree. It can also apply what you confirmed as a local hotfix, without
-waiting for a release. The device-info block is redacted first because it
-carries your serial number and Bluetooth address. You can run it directly too:
+waiting for a release. The identifying replies -- the device-info block and the
+multipoint list -- are redacted first because they carry your serial number,
+Bluetooth address and device name. You can run it directly too:
 
 ```sh
 ./tools/map-device.sh
