@@ -187,9 +187,19 @@ MODELS = [
     "base": "B171",
     "name": "Nothing Ear",
     "pattern": r"^nothing ear$",
-    # Issue #5, fw 1.0.1.52. Equaliser presets were not verified.
+    # Issue #5, fw 1.0.1.52. Equaliser ids read back against the Nothing X app
+    # with tools/map-device.sh: the standard Nothing set, with no Dirac preset.
+    # Bass reads 01:06 on 0x4e but is not checked against the app, so it stays
+    # off.
     "channel": 15,
     "support": "identified",
+    "eq": {
+      "balanced": 0,
+      "voice": 1,
+      "more_treble": 2,
+      "more_bass": 3,
+      "custom": 5,
+    },
   },
 ]
 

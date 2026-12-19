@@ -190,9 +190,16 @@ class ModelDetection(unittest.TestCase):
     for base in ("B179", "B174", "B171"):
       model = next(m for m in ne.MODELS if m["base"] == base)
       self.assertEqual(ne.support_state(model), "identified", msg=base)
-      self.assertNotIn("eq", model, msg=base)
+      if base != "B171":
+        self.assertNotIn("eq", model, msg=base)
       self.assertNotIn("bass_max", model, msg=base)
       self.assertNotIn("gestures", model, msg=base)
+
+  def test_nothing_ear_equaliser_matches_issue_5(self):
+    # Read back against the Nothing X app in issue #5. No Dirac preset.
+    model = ne.resolve_model("Nothing Ear")
+    self.assertEqual(model["eq"], {"balanced": 0, "voice": 1, "more_treble": 2,
+                                   "more_bass": 3, "custom": 5})
 
   def test_anchored_patterns_do_not_borrow_a_neighbour(self):
     # resolve_model uses re.search on the lowercased name, so the anchors are
