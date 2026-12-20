@@ -190,7 +190,7 @@ class ModelDetection(unittest.TestCase):
     for base in ("B179", "B174", "B171"):
       model = next(m for m in ne.MODELS if m["base"] == base)
       self.assertEqual(ne.support_state(model), "identified", msg=base)
-      if base != "B171":
+      if base == "B174":
         self.assertNotIn("eq", model, msg=base)
         self.assertNotIn("bass_max", model, msg=base)
       self.assertNotIn("gestures", model, msg=base)
@@ -213,6 +213,23 @@ class ModelDetection(unittest.TestCase):
       self.assertTrue(got["enabled"], msg=raw)
       self.assertEqual(got["level"], float(level), msg=raw)
       self.assertEqual(ne.bass_wire_level(str(level)), bytes.fromhex(raw)[1], msg=raw)
+
+  def test_cmf_buds_2_equaliser_and_bass_match_issue_2(self):
+    # Preset ids read back against the app, and the 0x1d write and bass
+    # writes checked against it, in issue #2.
+    model = ne.resolve_model("CMF Buds 2")
+    self.assertEqual(model["eq"], {"dirac": 0, "rock": 1, "electronic": 2, "pop": 3,
+                                   "enhance_vocals": 4, "classical": 5, "custom": 6})
+    self.assertEqual(ne.eq_get_opcode(model), 0x50)
+    self.assertEqual(ne.eq_set_opcode(model), 0x1D)
+    self.assertEqual(model["bass_max"], 5)
+    self.assertEqual(ne.parse_eq(bytes([1]), model)["preset"], "rock")
+
+  def test_other_models_keep_the_default_equaliser_opcodes(self):
+    for name in ("Nothing Ear (a)", "Nothing Ear", "Something else"):
+      model = ne.resolve_model(name)
+      self.assertEqual(ne.eq_get_opcode(model), ne.CMD_EQ_GET, msg=name)
+      self.assertEqual(ne.eq_set_opcode(model), ne.CMD_EQ_SET, msg=name)
 
   def test_anchored_patterns_do_not_borrow_a_neighbour(self):
     # resolve_model uses re.search on the lowercased name, so the anchors are
@@ -305,6 +322,44 @@ class LocalModelOverlay(unittest.TestCase):
     found = ne.resolve_model("Nothing Ear (a)")
     self.assertEqual(found["eq"], {"balanced": 0})
     self.assertEqual(found["bass_max"], 5)
+
+
+  def test_an_opcode_that_is_not_a_byte_is_dropped(self):
+    self.overlay('[{"base": "B162", "eq_get": "0x50", "eq_set": 300},'
+                 ' {"base": "B171", "eq_get": true, "eq_set": 29}]')
+    ear_a = ne.resolve_model("Nothing Ear (a)")
+    self.assertEqual(ne.eq_get_opcode(ear_a), ne.CMD_EQ_GET)
+    self.assertEqual(ne.eq_set_opcode(ear_a), ne.CMD_EQ_SET)
+    ear = ne.resolve_model("Nothing Ear")
+    self.assertEqual(ne.eq_get_opcode(ear), ne.CMD_EQ_GET)
+    self.assertEqual(ne.eq_set_opcode(ear), 0x1D)
+
+
+class DeviceSelection(unittest.TestCase):
+  LISTING = ("Device AA:AA:AA:AA:AA:01 CMF Headphone Pro\n"
+             "Device AA:AA:AA:AA:AA:02 Some Speaker\n"
+             "Device AA:AA:AA:AA:AA:03 CMF Buds 2\n"
+             "Not a device line\n")
+
+  def test_candidates_keep_only_nothing_and_cmf_names(self):
+    self.assertEqual(ne.device_candidates(self.LISTING),
+                     [("AA:AA:AA:AA:AA:01", "CMF Headphone Pro"),
+                      ("AA:AA:AA:AA:AA:03", "CMF Buds 2")])
+
+  def test_a_connected_device_wins_over_listing_order(self):
+    # Issue #2: CMF Headphone Pro listed first, the connected Buds 2 second.
+    candidates = ne.device_candidates(self.LISTING)
+    self.assertEqual(ne.pick_device(candidates, lambda a: a.endswith("03")),
+                     "AA:AA:AA:AA:AA:03")
+    self.assertEqual(ne.pick_device(candidates, lambda a: a.endswith("01")),
+                     "AA:AA:AA:AA:AA:01")
+
+  def test_with_none_connected_a_recognised_model_wins(self):
+    candidates = ne.device_candidates(self.LISTING)
+    self.assertEqual(ne.pick_device(candidates, lambda a: False), "AA:AA:AA:AA:AA:03")
+
+  def test_nothing_to_pick_from(self):
+    self.assertEqual(ne.pick_device([], lambda a: True), "")
 
 
 class Bass(unittest.TestCase):

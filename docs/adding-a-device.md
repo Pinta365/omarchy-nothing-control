@@ -57,7 +57,7 @@ two different levels in the app, reading back after each, and confirm the second
 byte is exactly twice the level every time. If it is not, the device needs a
 code change, not a table entry. Say so in the issue and leave bass off.
 
-**Channel.** 15 on every model seen so far. A wrong channel fails silently: the
+**Channel.** 15 on most models; CMF Buds 2 uses 16. A wrong channel fails silently: the
 connection opens and nothing answers. The test is a battery reading coming back,
 not the connection succeeding.
 
@@ -115,6 +115,9 @@ entry:
   matches one; the mapper already did this if you picked from its list.
 - **`eq_labels`** is only needed for presets with no standard key, mapping each
   key to the exact name the app shows.
+- **`eq_get`** and **`eq_set`** are only needed when the preset is not read on
+  `0x1f` and set with `0x10`. CMF Buds 2 reads it on `0x50` and sets it with
+  `0x1d`. Confirm a set opcode by writing a preset and checking the app.
 - **`bass_max`** is left out unless step 1 confirmed the encoding.
 
 A new standard preset name, one likely to recur across models, goes into both

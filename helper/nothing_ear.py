@@ -166,13 +166,25 @@ MODELS = [
     "name": "CMF Buds 2",
     "pattern": r"^cmf buds 2$",
     # Issue #2, fw 1.0.1.52. Channel 15 refuses the connection; 16 answers. Its
-    # equaliser preset reads on 0x50, not 0x1f. The preset ids were read back
-    # against the app (dirac 0, rock 1, electronic 2, pop 3, enhance_vocals 4,
-    # classical 5, custom 6) and BudsLink's B179 table agrees, which also sets
-    # it with 0x1d. That write is not confirmed on hardware here, so the
-    # equaliser stays off until it is. Bass is unconfirmed and stays off too.
+    # equaliser preset reads on 0x50, not 0x1f, and is set with 0x1d, not 0x10.
+    # The preset ids were read back against the app and agree with BudsLink's
+    # B179 table; the 0x1d write was checked against the app too. Bass reads
+    # and writes as the usual [enabled, level * 2] pair, checked against the
+    # app at levels 3 and 5 and off.
     "channel": 16,
     "support": "identified",
+    "eq_get": 0x50,
+    "eq_set": 0x1D,
+    "eq": {
+      "dirac": 0,
+      "rock": 1,
+      "electronic": 2,
+      "pop": 3,
+      "enhance_vocals": 4,
+      "classical": 5,
+      "custom": 6,
+    },
+    "bass_max": 5,
   },
   {
     "base": "B174",
@@ -227,6 +239,10 @@ def valid_pattern(pattern):
   return True
 
 
+def valid_opcode(value):
+  return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 0xFF
+
+
 def load_local_models(models):
   """Overlay confirmed models from models.local.json.
 
@@ -254,6 +270,11 @@ def load_local_models(models):
       entry["name"] = ""
     if "channel" in entry and not isinstance(entry["channel"], int):
       entry["channel"] = RFCOMM_CHANNEL
+    # An opcode that is not a byte would fail every read, so it falls back to
+    # the default one instead.
+    for key in ("eq_get", "eq_set"):
+      if key in entry and not valid_opcode(entry[key]):
+        del entry[key]
 
     base = entry.get("base")
     index = next((i for i, model in enumerate(merged)
@@ -296,6 +317,16 @@ def support_state(model):
   return model.get("support", "identified")
 
 
+def eq_get_opcode(model):
+  """Most models read the preset on 0x1f; CMF Buds 2 reads it on 0x50."""
+  return model.get("eq_get") or CMD_EQ_GET
+
+
+def eq_set_opcode(model):
+  """Most models set the preset with 0x10; CMF Buds 2 sets it with 0x1d."""
+  return model.get("eq_set") or CMD_EQ_SET
+
+
 def eq_names_for(model):
   table = model.get("eq") or {}
   return {value: name for name, value in table.items()}
@@ -312,7 +343,7 @@ RETRY_FOR_CASE = 0.7
 BUSY_ERRNOS = (errno.EBUSY, errno.EAGAIN, errno.EINPROGRESS, errno.ETIMEDOUT)
 
 CASE_CACHE_MAX_AGE = 6 * 3600
-HELPER_VERSION = "0.3.0"
+HELPER_VERSION = "0.3.1"
 RESYNC_MIN_INTERVAL = 2.0
 
 
@@ -809,8 +840,37 @@ def bluez_state(address):
   }
 
 
+def device_candidates(listing):
+  """(address, name) for each listed device that looks like a Nothing/CMF product."""
+  found = []
+  for line in listing.splitlines():
+    parts = line.split(None, 2)
+    if len(parts) < 3 or parts[0] != "Device":
+      continue
+    name = parts[2].lower()
+    if "nothing" in name or "cmf" in name or "ear" in name:
+      found.append((parts[1], parts[2]))
+  return found
+
+
+def pick_device(candidates, is_connected):
+  """The best of several paired candidates.
+
+  With two Nothing/CMF devices paired, the first in bluetoothctl's list is
+  often not the one in use. Prefer a connected device, then a model we
+  recognise, then keep the listing order.
+  """
+  best, best_rank = "", None
+  for index, (address, name) in enumerate(candidates):
+    recognised = resolve_model(name)["base"] != "unknown"
+    rank = (not is_connected(address), not recognised, index)
+    if best_rank is None or rank < best_rank:
+      best, best_rank = address, rank
+  return best
+
+
 def find_device():
-  """First paired device that looks like a Nothing/CMF product."""
+  """The paired Nothing/CMF device to talk to, preferring a connected one."""
   try:
     result = subprocess.run(
       ["bluetoothctl", "devices"],
@@ -818,14 +878,12 @@ def find_device():
     )
   except (OSError, subprocess.SubprocessError):
     return ""
-  for line in result.stdout.splitlines():
-    parts = line.split(None, 2)
-    if len(parts) < 3 or parts[0] != "Device":
-      continue
-    name = parts[2].lower()
-    if "nothing" in name or "cmf" in name or "ear" in name:
-      return parts[1]
-  return ""
+  candidates = device_candidates(result.stdout)
+  if len(candidates) == 1:
+    return candidates[0][0]
+  return pick_device(
+    candidates,
+    lambda address: bool(re.search(r"^\s*Connected:\s*yes", bluez_info(address), re.M)))
 
 
 def read_status(session, address, model):
@@ -856,7 +914,8 @@ def read_status(session, address, model):
   # Gated on the model having a mapping, not on the device answering: an
   # unmapped device answers and accepts writes, the ids just mean something else.
   if model.get("eq"):
-    status["eq"] = parse_eq(session.request(CMD_EQ_GET, DIR_GET) or b"", model)
+    status["eq"] = parse_eq(
+      session.request(eq_get_opcode(model), DIR_GET) or b"", model)
   if model.get("bass_max"):
     status["bass"] = parse_bass(session.request(CMD_BASS_GET, DIR_GET) or b"")
   status["latency"] = parse_latency(session.request(CMD_LATENCY_GET, DIR_GET) or b"")
@@ -985,7 +1044,8 @@ def probe(session, address, bluez, model, progress=False):
   lines.append("battery       %s" % json.dumps(battery, sort_keys=True))
   lines.append("noise control %s" % json.dumps(
     parse_anc(dict(answers).get(CMD_ANC_GET, b"")), sort_keys=True))
-  lines.append("eq raw byte   %s" % (dict(answers).get(CMD_EQ_GET, b"").hex() or "no reply"))
+  lines.append("eq raw byte   %s" % (
+    dict(answers).get(eq_get_opcode(model), b"").hex() or "no reply"))
   lines.append("bass raw      %s" % (dict(answers).get(CMD_BASS_GET, b"").hex() or "no reply"))
   lines.append("latency raw   %s" % (dict(answers).get(CMD_LATENCY_GET, b"").hex() or "no reply"))
   lines.append("wear block    %s" % json.dumps(
@@ -1134,12 +1194,14 @@ def run(args):
         time.sleep(RETRY_AFTER_WRITE)
         result["anc"] = parse_anc(session.request(CMD_ANC_GET, DIR_GET) or b"")
       elif args.command == "set-eq":
-        session.request(CMD_EQ_SET, DIR_SET, bytes([eq_wire_id(args.value, model), 0]))
+        session.request(eq_set_opcode(model), DIR_SET,
+                        bytes([eq_wire_id(args.value, model), 0]))
         time.sleep(RETRY_AFTER_WRITE)
-        result["eq"] = parse_eq(session.request(CMD_EQ_GET, DIR_GET) or b"", model)
+        result["eq"] = parse_eq(
+          session.request(eq_get_opcode(model), DIR_GET) or b"", model)
       elif args.command == "read-eq":
         result["eq"] = parse_eq(
-          session.request(CMD_EQ_GET, DIR_GET) or b"", {"eq": {}})
+          session.request(eq_get_opcode(model), DIR_GET) or b"", {"eq": {}})
       elif args.command == "set-bass" and not model.get("bass_max"):
         result["ok"] = False
         result["error"] = ("bass enhance is not mapped for this device (%s)"

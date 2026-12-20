@@ -14,7 +14,7 @@ with some values confirmed and others not.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Nothing Ear (a)](#nothing-ear-a--b162) | `B162` | verified | yes | yes | yes | yes | — | 15 |
 | [CMF Buds Pro 2](#cmf-buds-pro-2--b172) | `B172` | identified | yes | yes | — | — | yes | 15 |
-| [CMF Buds 2](#cmf-buds-2--b179) | `B179` | identified | yes | yes | — | — | — | **16** |
+| [CMF Buds 2](#cmf-buds-2--b179) | `B179` | identified | yes | yes | yes | yes | — | **16** |
 | [Nothing Ear (open)](#nothing-ear-open--b174) | `B174` | identified | yes | none on device | — | — | — | 15 |
 | [Nothing Ear](#nothing-ear--b171) | `B171` | identified | yes | yes | yes | yes | — | 15 |
 
@@ -56,12 +56,13 @@ by Bluetooth name, and the code is never sent to the device.
   that the control channel is 16, not 15, that the equaliser preset reads on
   `0x50` rather than `0x1f`, and that `0x28` leaked a paired device's address
   (now redacted).
-- **Known but not enabled:** equaliser preset ids, read back against the app:
-  Dirac Opteo 0, Rock 1, Electronic 2, Pop 3, Enhance Vocals 4, Classical 5,
-  Custom 6. BudsLink agrees and writes them with `0x1d`.
-- **Help wanted:** confirm that a `0x1d` write switches the preset. Bass reads
-  `01:06` on `0x4e`, consistent with level 3, but has not been checked against
-  the app.
+- **Confirmed:** equaliser preset ids, read back against the app: Dirac Opteo 0,
+  Rock 1, Electronic 2, Pop 3, Enhance Vocals 4, Classical 5, Custom 6. The
+  preset is set with `0x1d` (not `0x10`) and reads back on `0x50`; writes of
+  Rock and Dirac Opteo showed up in the app. Bass is the usual
+  `[enabled, level * 2]` pair on `0x4e`/`0x51`: level 3, level 5 and off were
+  each written and checked against the app.
+- **Help wanted:** touch controls.
 
 ## Nothing Ear (open) — `B174`
 
