@@ -192,7 +192,7 @@ class ModelDetection(unittest.TestCase):
       self.assertEqual(ne.support_state(model), "identified", msg=base)
       if base != "B171":
         self.assertNotIn("eq", model, msg=base)
-      self.assertNotIn("bass_max", model, msg=base)
+        self.assertNotIn("bass_max", model, msg=base)
       self.assertNotIn("gestures", model, msg=base)
 
   def test_nothing_ear_equaliser_matches_issue_5(self):
@@ -200,6 +200,19 @@ class ModelDetection(unittest.TestCase):
     model = ne.resolve_model("Nothing Ear")
     self.assertEqual(model["eq"], {"balanced": 0, "voice": 1, "more_treble": 2,
                                    "more_bass": 3, "custom": 5})
+
+  def test_nothing_ear_bass_matches_issue_5(self):
+    # Set in the Nothing X app and read back on 0x4e in issue #5.
+    model = ne.resolve_model("Nothing Ear")
+    self.assertEqual(model["bass_max"], 5)
+    off = ne.parse_bass(bytes.fromhex("0002"))
+    self.assertFalse(off["enabled"])
+    self.assertEqual(off["level"], 1.0)
+    for level, raw in ((1, "0102"), (2, "0104"), (3, "0106"), (4, "0108"), (5, "010a")):
+      got = ne.parse_bass(bytes.fromhex(raw))
+      self.assertTrue(got["enabled"], msg=raw)
+      self.assertEqual(got["level"], float(level), msg=raw)
+      self.assertEqual(ne.bass_wire_level(str(level)), bytes.fromhex(raw)[1], msg=raw)
 
   def test_anchored_patterns_do_not_borrow_a_neighbour(self):
     # resolve_model uses re.search on the lowercased name, so the anchors are

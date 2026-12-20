@@ -25,7 +25,7 @@ established — nothing that is guessed.
 | Battery, noise control | yes | yes | yes |
 | Low latency, wear detection | yes | yes | yes |
 | Equaliser | yes | confirmed presets only | **hidden** |
-| Bass enhance | yes | **hidden** | **hidden** |
+| Bass enhance | yes | confirmed models only | **hidden** |
 | Touch controls | mapped models only | mapped models only | **hidden** |
 
 **Verified:** Nothing Ear (a) — `B162`.

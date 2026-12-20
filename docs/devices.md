@@ -16,7 +16,7 @@ with some values confirmed and others not.
 | [CMF Buds Pro 2](#cmf-buds-pro-2--b172) | `B172` | identified | yes | yes | — | — | yes | 15 |
 | [CMF Buds 2](#cmf-buds-2--b179) | `B179` | identified | yes | yes | — | — | — | **16** |
 | [Nothing Ear (open)](#nothing-ear-open--b174) | `B174` | identified | yes | none on device | — | — | — | 15 |
-| [Nothing Ear](#nothing-ear--b171) | `B171` | identified | yes | yes | yes | — | — | 15 |
+| [Nothing Ear](#nothing-ear--b171) | `B171` | identified | yes | yes | yes | yes | — | 15 |
 
 A dash means not yet confirmed, so the control stays hidden. Low latency and
 wear detection are offered on every model that answers them.
@@ -83,7 +83,8 @@ by Bluetooth name, and the code is never sent to the device.
   [#5](https://github.com/Pinta365/omarchy-nothing-control/issues/5).
 - **Confirmed:** equaliser preset ids, read back against the Nothing X app
   with `./tools/map-device.sh`: Balanced 0, Voice 1, More treble 2, More bass 3,
-  Custom 5. There is no Dirac Opteo preset.
-- **Help wanted:** bass. It reads `01:06` on `0x4e`, consistent with level 3,
-  but has not been checked against the app. Set bass in Nothing X to a few
-  levels and note what `0x4e` reads for each.
+  Custom 5. There is no Dirac Opteo preset. Switching presets from the plugin
+  shows the same preset in Nothing X. Bass off and levels 1–5 set in Nothing X
+  and read back on `0x4e`: the same `[enabled, level * 2]` pair as Ear (a).
+- **Help wanted:** touch controls. Setting bass from the plugin has not been
+  checked against the app yet either; a quick look would settle it.

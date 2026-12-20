@@ -189,8 +189,8 @@ MODELS = [
     "pattern": r"^nothing ear$",
     # Issue #5, fw 1.0.1.52. Equaliser ids read back against the Nothing X app
     # with tools/map-device.sh: the standard Nothing set, with no Dirac preset.
-    # Bass reads 01:06 on 0x4e but is not checked against the app, so it stays
-    # off.
+    # Preset switching from the plugin checked against the app. Bass levels
+    # off and 1-5 read back as [enabled, level * 2], the same pair as Ear (a).
     "channel": 15,
     "support": "identified",
     "eq": {
@@ -200,6 +200,7 @@ MODELS = [
       "more_bass": 3,
       "custom": 5,
     },
+    "bass_max": 5,
   },
 ]
 
