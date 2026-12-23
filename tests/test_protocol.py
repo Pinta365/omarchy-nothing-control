@@ -552,3 +552,36 @@ class Gestures(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class ControlChannelDiscovery(unittest.TestCase):
+  # AttributeLists from a ServiceSearchAttributeRequest for CONTROL_UUID,
+  # asking for 0x0004 only. The two devices encode sequence lengths
+  # differently (16-bit vs 8-bit), which is why both are kept.
+  CMF_BUDS_PRO_2 = bytes.fromhex(  # fw 1.0.1.59, control service on 6
+    "36001736001409000436000e3600031901003600051900030806")
+  CMF_BUDS_2 = bytes.fromhex(  # fw 1.0.1.52, control service on 16
+    "360014360011090004350c350319010035051900030810")
+
+  def test_reads_the_rfcomm_channel_from_a_captured_record(self):
+    self.assertEqual(ne.sdp_rfcomm_channel(self.CMF_BUDS_PRO_2), 6)
+    self.assertEqual(ne.sdp_rfcomm_channel(self.CMF_BUDS_2), 16)
+
+  def test_no_matching_record_gives_none(self):
+    self.assertIsNone(ne.sdp_rfcomm_channel(bytes.fromhex("3500")))
+
+  def test_a_record_without_rfcomm_gives_none(self):
+    # One record whose protocol list names L2CAP and nothing else.
+    self.assertIsNone(ne.sdp_rfcomm_channel(
+      bytes.fromhex("350c" "350a" "090004" "3505" "3503" "190100")))
+
+  def test_truncated_data_raises_rather_than_misreads(self):
+    with self.assertRaises(ValueError):
+      ne.sdp_rfcomm_channel(self.CMF_BUDS_2[:-4])
+
+  def test_request_asks_for_the_control_uuid_and_protocol_list(self):
+    request = ne.sdp_search_request(ne.CONTROL_UUID, transaction=2)
+    self.assertEqual(request[0], ne.SDP_SEARCH_ATTR_REQUEST)
+    self.assertEqual(request[1:3], b"\x00\x02")
+    self.assertIn(bytes.fromhex(ne.CONTROL_UUID.replace("-", "")), request)
+    self.assertTrue(request.endswith(b"\x35\x03\x09\x00\x04\x00"))

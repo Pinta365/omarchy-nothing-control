@@ -103,7 +103,10 @@ Item {
     return n
   }
 
+  // As in the helper's pick_device: with several Nothing/CMF devices paired,
+  // a connected one wins over whichever happens to be listed first.
   function findDevice() {
+    var fallback = null
     for (var i = 0; i < devices.length; i++) {
       var candidate = devices[i]
       if (!candidate) continue
@@ -114,9 +117,12 @@ Item {
         continue
       }
       var name = String(candidate.name || candidate.deviceName || "").toLowerCase()
-      if (name.indexOf("nothing") >= 0 || name.indexOf("cmf") >= 0) return candidate
+      if (name.indexOf("nothing") >= 0 || name.indexOf("cmf") >= 0) {
+        if (candidate.connected === true) return candidate
+        if (!fallback) fallback = candidate
+      }
     }
-    return null
+    return fallback
   }
 
   function settleField(field, reported) {
