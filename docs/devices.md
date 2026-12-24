@@ -10,7 +10,7 @@ The support levels are explained in the README's
 means mapped id by id against the Nothing X app, *identified* means recognised
 with some values confirmed and others not.
 
-| Model | Code | Level | Battery | Noise control | Equaliser | Bass | Touch controls | Channel |
+| Model | Code | Level | Battery | Noise control | Equaliser | Bass | Touch controls | Fallback channel |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Nothing Ear (a)](#nothing-ear-a--b162) | `B162` | verified | yes | yes | yes | yes | — | 15 |
 | [CMF Buds Pro 2](#cmf-buds-pro-2--b172) | `B172` | identified | yes | yes | — | — | yes | 15 |
@@ -39,6 +39,9 @@ by Bluetooth name, and the code is never sent to the device.
 
 - **Bluetooth name:** `CMF Buds Pro 2`
 - **Firmware seen:** 1.0.1.74
+- **Channel:** 15 on one reported unit; firmware 1.0.1.59 was seen on channel
+  6. Discovery is per Bluetooth address because units of the same model can
+  use different channels.
 - **Confirmed by:** [@Takumi-Inquisitive](https://github.com/Takumi-Inquisitive)
   in [#6](https://github.com/Pinta365/omarchy-nothing-control/pull/6). Every
   touch-control type and action was set in the app and read back here, and the

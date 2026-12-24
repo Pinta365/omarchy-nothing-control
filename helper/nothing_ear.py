@@ -1439,7 +1439,7 @@ def main(argv=None):
   parser.add_argument("value", nargs="?", default="")
   parser.add_argument("--device", default="", help="Bluetooth address; auto-detected when omitted")
   parser.add_argument("--channel", type=int, default=0,
-                      help="override the channel read from SDP or implied by the model")
+                      help="override cached/SDP channel discovery and the model fallback")
   parser.add_argument("--progress", action="store_true",
                       help="count probe opcodes on stderr as done/total")
   parser.add_argument("--seconds", type=float, default=20.0, help="listen/watch duration")

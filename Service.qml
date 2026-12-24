@@ -150,6 +150,7 @@ Item {
     // A running watch already owns the channel and streams every change, so a
     // separate read would only collide with it.
     if (watching || statusProcess.running || actionProcess.running) return
+    statusProcess.target = address
     statusProcess.command = commandFor(["status"])
     statusProcess.running = true
   }
@@ -161,6 +162,7 @@ Item {
   function startWatch() {
     if (!deviceKnown || !bluezConnected || !panelOpen) return
     if (watchProcess.running || actionProcess.running) return
+    watchProcess.target = address
     watchProcess.command = commandFor(
       ["watch", "--seconds", String(watchSeconds)], watchSeconds + 10)
     watchProcess.running = true
@@ -188,6 +190,7 @@ Item {
       queuedValue = value
       return
     }
+    actionProcess.target = address
     actionProcess.command = commandFor([command, value])
     actionProcess.running = true
   }
@@ -296,6 +299,8 @@ Item {
     everLoaded = false
     status = Model.defaultStatus()
     clearPending()
+    queuedCommand = ""
+    queuedValue = ""
     lowLatched = ({})
   }
 
@@ -323,26 +328,38 @@ Item {
 
   Component.onCompleted: if (bluezConnected) refresh()
 
+  // Each process records the address it was started for. One still running
+  // when the device changes describes the old one, so its result is dropped
+  // and the new device is read instead.
   Process {
     id: statusProcess
+    property string target: ""
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onExited: function (exitCode) {
-      if (exitCode === 124) {
+      var stale = target !== root.address
+      if (stale) {
+        // Nothing to report: this was the previous device.
+      } else if (exitCode === 124) {
         root.lastError = "The earbuds did not answer in time"
       } else {
         root.applyOutput(statusOut.text, false)
       }
       root.drainQueue()
+      if (stale) root.refresh()
     }
   }
 
   Process {
     id: actionProcess
+    property string target: ""
     stdout: StdioCollector { id: actionOut; waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function (exitCode) {
-      if (exitCode === 124) {
+      var stale = target !== root.address
+      if (stale) {
+        // Nothing to report: this was the previous device.
+      } else if (exitCode === 124) {
         root.actionError = "The earbuds did not answer in time"
         root.clearPending()
       } else {
@@ -350,14 +367,18 @@ Item {
       }
       root.drainQueue()
       root.startWatch()
+      if (stale) root.refresh()
     }
   }
 
   Process {
     id: watchProcess
+    property string target: ""
     // One JSON object per line, emitted only when something actually changed.
     stdout: SplitParser {
-      onRead: function (line) { root.applyOutput(line, false) }
+      onRead: function (line) {
+        if (watchProcess.target === root.address) root.applyOutput(line, false)
+      }
     }
     onExited: {
       // The watch is bounded, so a clean exit while the panel is still open
@@ -380,6 +401,7 @@ Item {
     var value = queuedValue
     queuedCommand = ""
     queuedValue = ""
+    actionProcess.target = address
     actionProcess.command = commandFor([command, value])
     actionProcess.running = true
   }
