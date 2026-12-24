@@ -126,8 +126,10 @@ omarchy plugin remove pinta365.nothing-control
 ```
 
 That disables the plugin and deletes its folder, including any local device
-mapping. The only thing left behind is the last case battery reading, kept in
-`~/.local/state/nothing-control/`; delete that folder too for a clean removal.
+mapping. Runtime channel cache files may remain in `XDG_RUNTIME_DIR` (or the
+state directory when it is unset), along with the last case battery reading
+in `~/.local/state/nothing-control/`. Remove both locations for a clean
+removal.
 
 ## Development
 
@@ -164,8 +166,11 @@ degradation path working, not a failure.
 
 ## Protocol
 
-RFCOMM channel 15, service `aeac4a03-dff5-498f-843a-34487cf133eb`. Frames are
-little-endian:
+Service `aeac4a03-dff5-498f-843a-34487cf133eb` over RFCOMM. Its channel varies
+between units and firmware (15, 16 and 6 have all been seen), so the helper
+tries the last known working channel for that Bluetooth address, then reads
+the device's SDP record, and finally falls back to the model's channel if
+discovery fails. Frames are little-endian:
 
 ```
 0x55 | ctrl u16 = 0x0160 | opcode u8 | direction u8 | len u16 | seq u8 | payload | crc16 u16
@@ -223,7 +228,9 @@ from real hardware.
   sync it themselves.
 - A **wrong RFCOMM channel fails silently** — the link opens and the buds
   never answer. The test for a correct channel is a battery query returning
-  data, not `connect()` succeeding.
+  data, not `connect()` succeeding. The channel is not a property of the model:
+  one CMF Buds Pro 2 answered on 15, another (fw 1.0.1.59) on 6, which is why
+  it is discovered from SDP and cached per Bluetooth address.
 
 A round trip proves none of this: setting a value and reading it back returns
 the number you wrote, so it only confirms the code agrees with itself. Every

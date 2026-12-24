@@ -57,9 +57,12 @@ two different levels in the app, reading back after each, and confirm the second
 byte is exactly twice the level every time. If it is not, the device needs a
 code change, not a table entry. Say so in the issue and leave bass off.
 
-**Channel.** 15 on most models; CMF Buds 2 uses 16. A wrong channel fails silently: the
-connection opens and nothing answers. The test is a battery reading coming back,
-not the connection succeeding.
+**Channel.** The value in the model table is a fallback. The helper first tries
+the last known working channel for that Bluetooth address, then discovers the
+channel from SDP. Channel values can vary between units of the same model and
+firmware. A wrong channel fails silently: the connection opens and nothing
+answers. The test is a battery reading coming back, not the connection
+succeeding.
 
 **Name.** What the earbuds call themselves over Bluetooth, from the report's
 `Bluetooth name` row.
@@ -75,7 +78,8 @@ import nothing_ear as ne
 address = ne.find_device()
 if not address or not ne.bluez_state(address)["connected"]:
   sys.exit("The earbuds are not connected.")
-with ne.Session(address) as session:
+model = ne.resolve_model(ne.bluez_state(address)["name"])
+with ne.open_control_session(address, model) as session:
   payload = session.request(ne.CMD_BASS_GET, ne.DIR_GET)
   print(payload.hex(":") if payload else "no reply")
 PY

@@ -20,8 +20,9 @@ import subprocess
 import sys
 import time
 
-# Nothing's vendor control channel. The device also advertises Serial Port
+# Nothing's vendor control service. The device also advertises Serial Port
 # (0x1101), which is a different service and will not answer these frames.
+# Its channel is read from SDP (lookup_control_channel); this is the fallback.
 CONTROL_UUID = "aeac4a03-dff5-498f-843a-34487cf133eb"
 RFCOMM_CHANNEL = 15
 
@@ -433,6 +434,161 @@ class FrameParser:
       )
 
 
+# The control service's RFCOMM channel is not fixed per model: two CMF Buds
+# Pro 2 have been seen on 15 and on 6, and CMF Buds 2 sits on 16. The device
+# publishes it in its SDP record, so it is looked up there and the model's
+# channel is only the fallback.
+SDP_PSM = 1
+SDP_SEARCH_ATTR_REQUEST = 0x06
+SDP_SEARCH_ATTR_RESPONSE = 0x07
+SDP_ATTR_PROTOCOL_DESCRIPTORS = 0x0004
+SDP_UUID_RFCOMM = 0x0003
+
+
+def sdp_search_request(uuid, transaction=1, continuation=b"\x00"):
+  """ServiceSearchAttributeRequest for one 128-bit UUID, asking only for
+  the protocol descriptor list."""
+  pattern = b"\x35\x11\x1c" + bytes.fromhex(uuid.replace("-", ""))
+  attributes = b"\x35\x03\x09" + struct.pack(">H", SDP_ATTR_PROTOCOL_DESCRIPTORS)
+  params = pattern + struct.pack(">H", 0xFFFF) + attributes + continuation
+  return struct.pack(">BHH", SDP_SEARCH_ATTR_REQUEST, transaction, len(params)) + params
+
+
+def sdp_element(data, offset=0):
+  """Decode one SDP data element: (value, next offset).
+
+  Sequences become lists, integers ints, UUIDs ints (16/32-bit) or bytes
+  (128-bit), everything else raw bytes.
+  """
+  descriptor = data[offset]
+  kind, size = descriptor >> 3, descriptor & 7
+  offset += 1
+  if kind == 0:
+    return None, offset
+  if size < 5:
+    length = (1, 2, 4, 8, 16)[size]
+  else:
+    width = (1, 2, 4)[size - 5]
+    length = int.from_bytes(data[offset:offset + width], "big")
+    offset += width
+  if offset + length > len(data):
+    raise ValueError("truncated SDP element")
+  value = data[offset:offset + length]
+  offset += length
+  if kind in (6, 7):
+    items, inner = [], 0
+    while inner < len(value):
+      item, inner = sdp_element(value, inner)
+      items.append(item)
+    return items, offset
+  if kind in (1, 2) or (kind == 3 and length <= 4):
+    return int.from_bytes(value, "big"), offset
+  return value, offset
+
+
+def sdp_rfcomm_channel(attribute_lists):
+  """The RFCOMM channel in the first record's protocol descriptor list."""
+  records, _ = sdp_element(attribute_lists)
+  for record in records or []:
+    if not isinstance(record, list):
+      continue
+    attributes = dict(zip(record[::2], record[1::2]))
+    for protocol in attributes.get(SDP_ATTR_PROTOCOL_DESCRIPTORS) or []:
+      if (isinstance(protocol, list) and len(protocol) >= 2
+          and protocol[0] == SDP_UUID_RFCOMM and isinstance(protocol[1], int)):
+        return protocol[1]
+  return None
+
+
+def lookup_control_channel(address, timeout=1.0):
+  """Ask the device which RFCOMM channel carries CONTROL_UUID.
+
+  `timeout` bounds the whole lookup, not each step. Returns None on any
+  failure, so the caller falls back to the model table.
+  """
+  deadline = time.monotonic() + timeout
+  sock = None
+
+  def within_deadline():
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+      raise socket.timeout("SDP lookup deadline")
+    sock.settimeout(remaining)
+
+  try:
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
+    within_deadline()
+    sock.connect((address, SDP_PSM))
+    data, continuation = b"", b"\x00"
+    for transaction in range(1, 9):
+      within_deadline()
+      sock.send(sdp_search_request(CONTROL_UUID, transaction, continuation))
+      within_deadline()
+      reply = sock.recv(4096)
+      if len(reply) < 7 or reply[0] != SDP_SEARCH_ATTR_RESPONSE:
+        return None
+      count = struct.unpack_from(">H", reply, 5)[0]
+      data += reply[7:7 + count]
+      continuation = reply[7 + count:]
+      if not continuation or continuation[0] == 0:
+        return sdp_rfcomm_channel(data)
+    return None
+  except (AttributeError, OSError, ValueError, IndexError, TypeError, struct.error):
+    # AttributeError: a Python built without BTPROTO_L2CAP.
+    return None
+  finally:
+    if sock is not None:
+      sock.close()
+
+
+def channel_cache_path(address):
+  base = os.environ.get("XDG_RUNTIME_DIR") or state_dir()
+  return os.path.join(base, "nothing-control-channel-%s" % address.replace(":", "").lower())
+
+
+def load_cached_channel(address):
+  try:
+    with open(channel_cache_path(address), encoding="utf-8") as handle:
+      channel = int(handle.read().strip())
+  except (OSError, ValueError):
+    return None
+  return channel if 1 <= channel <= 30 else None
+
+
+def save_cached_channel(address, channel):
+  path = channel_cache_path(address)
+  try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+      handle.write(str(channel))
+  except OSError:
+    pass
+
+
+def open_control_session(address, model, channel=0):
+  """An open Session on the control channel.
+
+  An explicit channel wins. Otherwise the cached channel is tried first and
+  kept only if the device answers on it; a wrong channel often connects and
+  then stays silent. Failing that, SDP, and the model's channel last.
+  """
+  if channel:
+    return Session(address, channel=channel).open()
+  cached = load_cached_channel(address)
+  if cached:
+    session = Session(address, channel=cached)
+    try:
+      if session.open().answered:
+        return session
+    except OSError:
+      pass
+    session.close()
+  found = lookup_control_channel(address)
+  if found:
+    save_cached_channel(address, found)
+  return Session(address, channel=found or model["channel"]).open()
+
+
 class ControlBusy(Exception):
   """The one RFCOMM control slot is held by something else."""
 
@@ -446,9 +602,11 @@ class Session:
     self.parser = FrameParser()
     self.events = []
     self._seq = 0
+    self.answered = False
 
   def __enter__(self):
-    self.open()
+    if self.sock is None:
+      self.open()
     return self
 
   def __exit__(self, *_exc):
@@ -473,8 +631,8 @@ class Session:
         self.sock = sock
         # The device ignores queries on a fresh session until it has answered
         # something harmless first. Nothing X opens the same way.
-        self.request(CMD_DEVICE_INFO, DIR_GET, timeout=0.8)
-        return
+        self.answered = self.request(CMD_DEVICE_INFO, DIR_GET, timeout=0.8) is not None
+        return self
     raise ControlBusy(str(last) if last else "control channel unavailable")
 
   def close(self):
@@ -1184,8 +1342,7 @@ def run(args):
     return result
 
   try:
-    channel = args.channel if args.channel else model["channel"]
-    with Session(address, channel=channel) as session:
+    with open_control_session(address, model, args.channel) as session:
       result.update(read_status(session, address, model))
       result["protocol"] = True
 
@@ -1282,7 +1439,7 @@ def main(argv=None):
   parser.add_argument("value", nargs="?", default="")
   parser.add_argument("--device", default="", help="Bluetooth address; auto-detected when omitted")
   parser.add_argument("--channel", type=int, default=0,
-                      help="override the channel the detected model implies")
+                      help="override cached/SDP channel discovery and the model fallback")
   parser.add_argument("--progress", action="store_true",
                       help="count probe opcodes on stderr as done/total")
   parser.add_argument("--seconds", type=float, default=20.0, help="listen/watch duration")
