@@ -550,10 +550,6 @@ class Gestures(unittest.TestCase):
     self.assertEqual(ne.resolve_model("CMF Buds 2 Plus")["base"], "unknown")
 
 
-if __name__ == "__main__":
-  unittest.main()
-
-
 class ControlChannelDiscovery(unittest.TestCase):
   # AttributeLists from a ServiceSearchAttributeRequest for CONTROL_UUID,
   # asking for 0x0004 only. The two devices encode sequence lengths
@@ -575,6 +571,10 @@ class ControlChannelDiscovery(unittest.TestCase):
     self.assertIsNone(ne.sdp_rfcomm_channel(
       bytes.fromhex("350c" "350a" "090004" "3505" "3503" "190100")))
 
+  def test_a_reply_that_is_not_a_sequence_raises_a_caught_error(self):
+    with self.assertRaises(TypeError):
+      ne.sdp_rfcomm_channel(bytes.fromhex("0805"))
+
   def test_truncated_data_raises_rather_than_misreads(self):
     with self.assertRaises(ValueError):
       ne.sdp_rfcomm_channel(self.CMF_BUDS_2[:-4])
@@ -585,3 +585,31 @@ class ControlChannelDiscovery(unittest.TestCase):
     self.assertEqual(request[1:3], b"\x00\x02")
     self.assertIn(bytes.fromhex(ne.CONTROL_UUID.replace("-", "")), request)
     self.assertTrue(request.endswith(b"\x35\x03\x09\x00\x04\x00"))
+
+
+class ChannelCache(unittest.TestCase):
+  def setUp(self):
+    self.dir = tempfile.mkdtemp()
+    self.saved = os.environ.get("XDG_RUNTIME_DIR")
+    os.environ["XDG_RUNTIME_DIR"] = self.dir
+
+  def tearDown(self):
+    if self.saved is None:
+      os.environ.pop("XDG_RUNTIME_DIR", None)
+    else:
+      os.environ["XDG_RUNTIME_DIR"] = self.saved
+    shutil.rmtree(self.dir)
+
+  def test_round_trip(self):
+    self.assertIsNone(ne.load_cached_channel("AA:BB:CC:DD:EE:FF"))
+    ne.save_cached_channel("AA:BB:CC:DD:EE:FF", 6)
+    self.assertEqual(ne.load_cached_channel("AA:BB:CC:DD:EE:FF"), 6)
+
+  def test_garbage_is_ignored(self):
+    with open(ne.channel_cache_path("AA:BB:CC:DD:EE:FF"), "w") as handle:
+      handle.write("99")
+    self.assertIsNone(ne.load_cached_channel("AA:BB:CC:DD:EE:FF"))
+
+
+if __name__ == "__main__":
+  unittest.main()

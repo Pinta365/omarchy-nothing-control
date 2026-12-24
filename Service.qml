@@ -291,19 +291,29 @@ Item {
     if (changed) lowLatched = latched
   }
 
+  function resetDeviceState() {
+    stopWatch()
+    everLoaded = false
+    status = Model.defaultStatus()
+    clearPending()
+    lowLatched = ({})
+  }
+
   onBluezConnectedChanged: {
     if (!bluezConnected) {
-      stopWatch()
-      everLoaded = false
-      status = Model.defaultStatus()
-      clearPending()
-      lowLatched = ({})
+      resetDeviceState()
       return
     }
     // BlueZ reports the link up slightly before the control channel answers,
     // so the immediate attempt is backed by one deferred retry.
     refresh()
     retryTimer.restart()
+  }
+
+  // Another paired device took over: drop the old one's readings and watch.
+  onAddressChanged: {
+    resetDeviceState()
+    if (bluezConnected) refresh()
   }
 
   onPanelOpenChanged: {

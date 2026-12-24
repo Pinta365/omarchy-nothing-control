@@ -500,20 +500,30 @@ def sdp_rfcomm_channel(attribute_lists):
   return None
 
 
-def lookup_control_channel(address, timeout=3.0):
+def lookup_control_channel(address, timeout=1.0):
   """Ask the device which RFCOMM channel carries CONTROL_UUID.
 
-  Returns None on any failure, so the caller falls back to the model table.
+  `timeout` bounds the whole lookup, not each step. Returns None on any
+  failure, so the caller falls back to the model table.
   """
-  if not hasattr(socket, "BTPROTO_L2CAP"):
-    return None
-  sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
-  sock.settimeout(timeout)
+  deadline = time.monotonic() + timeout
+  sock = None
+
+  def within_deadline():
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+      raise socket.timeout("SDP lookup deadline")
+    sock.settimeout(remaining)
+
   try:
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
+    within_deadline()
     sock.connect((address, SDP_PSM))
     data, continuation = b"", b"\x00"
     for transaction in range(1, 9):
+      within_deadline()
       sock.send(sdp_search_request(CONTROL_UUID, transaction, continuation))
+      within_deadline()
       reply = sock.recv(4096)
       if len(reply) < 7 or reply[0] != SDP_SEARCH_ATTR_RESPONSE:
         return None
@@ -523,10 +533,60 @@ def lookup_control_channel(address, timeout=3.0):
       if not continuation or continuation[0] == 0:
         return sdp_rfcomm_channel(data)
     return None
-  except (OSError, ValueError, IndexError, struct.error):
+  except (AttributeError, OSError, ValueError, IndexError, TypeError, struct.error):
+    # AttributeError: a Python built without BTPROTO_L2CAP.
     return None
   finally:
-    sock.close()
+    if sock is not None:
+      sock.close()
+
+
+def channel_cache_path(address):
+  base = os.environ.get("XDG_RUNTIME_DIR") or state_dir()
+  return os.path.join(base, "nothing-control-channel-%s" % address.replace(":", "").lower())
+
+
+def load_cached_channel(address):
+  try:
+    with open(channel_cache_path(address), encoding="utf-8") as handle:
+      channel = int(handle.read().strip())
+  except (OSError, ValueError):
+    return None
+  return channel if 1 <= channel <= 30 else None
+
+
+def save_cached_channel(address, channel):
+  path = channel_cache_path(address)
+  try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+      handle.write(str(channel))
+  except OSError:
+    pass
+
+
+def open_control_session(address, model, channel=0):
+  """An open Session on the control channel.
+
+  An explicit channel wins. Otherwise the cached channel is tried first and
+  kept only if the device answers on it; a wrong channel often connects and
+  then stays silent. Failing that, SDP, and the model's channel last.
+  """
+  if channel:
+    return Session(address, channel=channel).open()
+  cached = load_cached_channel(address)
+  if cached:
+    session = Session(address, channel=cached)
+    try:
+      if session.open().answered:
+        return session
+    except OSError:
+      pass
+    session.close()
+  found = lookup_control_channel(address)
+  if found:
+    save_cached_channel(address, found)
+  return Session(address, channel=found or model["channel"]).open()
 
 
 class ControlBusy(Exception):
@@ -542,9 +602,11 @@ class Session:
     self.parser = FrameParser()
     self.events = []
     self._seq = 0
+    self.answered = False
 
   def __enter__(self):
-    self.open()
+    if self.sock is None:
+      self.open()
     return self
 
   def __exit__(self, *_exc):
@@ -569,8 +631,8 @@ class Session:
         self.sock = sock
         # The device ignores queries on a fresh session until it has answered
         # something harmless first. Nothing X opens the same way.
-        self.request(CMD_DEVICE_INFO, DIR_GET, timeout=0.8)
-        return
+        self.answered = self.request(CMD_DEVICE_INFO, DIR_GET, timeout=0.8) is not None
+        return self
     raise ControlBusy(str(last) if last else "control channel unavailable")
 
   def close(self):
@@ -1280,8 +1342,7 @@ def run(args):
     return result
 
   try:
-    channel = args.channel or lookup_control_channel(address) or model["channel"]
-    with Session(address, channel=channel) as session:
+    with open_control_session(address, model, args.channel) as session:
       result.update(read_status(session, address, model))
       result["protocol"] = True
 
